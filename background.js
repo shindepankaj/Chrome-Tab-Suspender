@@ -7,6 +7,25 @@ const SUSPENDED_PREFIX = "\uD83D\uDCA4 "; // 💤 (ASCII-safe surrogate pair esc
 
 let cachedNotificationIcon = null;
 
+// Serialize read-modify-write operations on tabLastActive within this service worker lifetime
+let tabLastActiveQueue = Promise.resolve();
+
+function enqueueTabLastActiveUpdate(mutator) {
+  const next = tabLastActiveQueue.then(async () => {
+    const { tabLastActive = {} } = await chrome.storage.local.get("tabLastActive");
+    const nextMap = (tabLastActive && typeof tabLastActive === "object") ? { ...tabLastActive } : {};
+    const changed = await mutator(nextMap);
+    if (changed) {
+      await chrome.storage.local.set({ tabLastActive: nextMap });
+    }
+    return nextMap;
+  });
+
+  // Keep the queue chain alive even if a single task rejects
+  tabLastActiveQueue = next.catch(() => {});
+  return next;
+}
+
 // Sync hover tooltip immediately every time the service worker wakes up
 syncActionTooltip();
 
@@ -20,10 +39,12 @@ async function syncActionTooltip() {
 }
 
 async function initialize() {
-  const { suspendAfterMinutes, whitelistedDomains } = await chrome.storage.local.get([
-    "suspendAfterMinutes",
-    "whitelistedDomains"
-  ]);
+  const { suspendAfterMinutes, whitelistedDomains, notificationsEnabled } =
+    await chrome.storage.local.get([
+      "suspendAfterMinutes",
+      "whitelistedDomains",
+      "notificationsEnabled"
+    ]);
 
   const activeTimeout = suspendAfterMinutes ?? DEFAULT_TIMEOUT_MINUTES;
   if (suspendAfterMinutes === undefined) {
@@ -32,19 +53,25 @@ async function initialize() {
   if (whitelistedDomains === undefined) {
     await chrome.storage.local.set({ whitelistedDomains: [] });
   }
+  if (notificationsEnabled === undefined) {
+    await chrome.storage.local.set({ notificationsEnabled: true });
+  }
 
   await updateActionTooltip(activeTimeout);
 
   const tabs = await chrome.tabs.query({});
   const now = Date.now();
-  const { tabLastActive = {} } = await chrome.storage.local.get("tabLastActive");
 
-  for (const tab of tabs) {
-    if (tab.id && !tabLastActive[tab.id]) {
-      tabLastActive[tab.id] = now;
+  await enqueueTabLastActiveUpdate((tabLastActive) => {
+    let changed = false;
+    for (const tab of tabs) {
+      if (tab.id && !tabLastActive[tab.id]) {
+        tabLastActive[tab.id] = now;
+        changed = true;
+      }
     }
-  }
-  await chrome.storage.local.set({ tabLastActive });
+    return changed;
+  });
 
   await chrome.alarms.clear(ALARM_NAME);
   chrome.alarms.create(ALARM_NAME, { periodInMinutes: CHECK_INTERVAL_MINUTES });
@@ -96,9 +123,11 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo) => {
 });
 
 chrome.tabs.onRemoved.addListener(async (tabId) => {
-  const { tabLastActive = {} } = await chrome.storage.local.get("tabLastActive");
-  delete tabLastActive[tabId];
-  await chrome.storage.local.set({ tabLastActive });
+  await enqueueTabLastActiveUpdate((tabLastActive) => {
+    if (!(tabId in tabLastActive)) return false;
+    delete tabLastActive[tabId];
+    return true;
+  });
 });
 
 // Listen for manual suspend requests from popup.js
@@ -112,9 +141,11 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 });
 
 async function updateTabTimestamp(tabId) {
-  const { tabLastActive = {} } = await chrome.storage.local.get("tabLastActive");
-  tabLastActive[tabId] = Date.now();
-  await chrome.storage.local.set({ tabLastActive });
+  if (!tabId) return;
+  await enqueueTabLastActiveUpdate((tabLastActive) => {
+    tabLastActive[tabId] = Date.now();
+    return true;
+  });
 }
 
 function isUrlWhitelisted(url, whitelistedDomains) {
@@ -275,6 +306,10 @@ function truncateTwoLines(text = "", maxLength = 85) {
 
 async function notifyTabSuspended(tab) {
   if (!chrome.notifications?.create) return;
+
+  const { notificationsEnabled = true } =
+    await chrome.storage.local.get("notificationsEnabled");
+  if (!notificationsEnabled) return;
 
   try {
     const iconUrl = await getTabNotificationIcon(tab);

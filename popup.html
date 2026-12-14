@@ -30,6 +30,12 @@
       justify-content: space-between;
       align-items: center;
     }
+    .settings input[type="checkbox"] {
+      width: 15px;
+      height: 15px;
+      cursor: pointer;
+      accent-color: #1a73e8;
+    }
     .whitelist-row {
       display: flex;
       gap: 4px;
@@ -157,6 +163,11 @@
       <option value="60">1 hour</option>
       <option value="120">2 hours</option>
     </select>
+  </div>
+
+  <div class="settings">
+    <label for="notifications-toggle">Desktop notifications on suspend:</label>
+    <input type="checkbox" id="notifications-toggle" checked />
   </div>
 
   <div class="whitelist-box">

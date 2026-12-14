@@ -15,7 +15,7 @@ A lightweight Manifest V3 Chrome extension built with vanilla JavaScript to view
 - **Tab Title Countdown & Status Indicators (`⏳ 5s → 1s` & `💤`):**
   - **`⏳ 5s → 1s` Live Countdown:** Prepends a live countdown prefix (`⏳ 5s`, `⏳ 4s`, `⏳ 3s`, `⏳ 2s`, `⏳ 1s`) directly to the browser tab's title during the final 5 seconds before suspension. Switching back to the tab cancels suspension and restores the original title.
   - **`💤` Suspended State:** Replaces the countdown with a `💤` prefix on the browser tab title (for both automatic and manual suspensions) so suspended tabs are easy to spot in Chrome's tab bar. Clicking the tab reloads it and automatically restores its original title.
-- **Two-Line Desktop Suspension Alerts:** Displays a clean desktop notification whenever a tab is suspended, featuring the website's favicon, a `Suspended • <domain>` header, and a two-line page title summary truncated with an ellipsis (`…`).
+- **Configurable Desktop Suspension Alerts:** Displays a clean desktop notification whenever a tab is suspended—featuring the website's favicon, a `Suspended • <domain>` header, and a two-line page title summary truncated with an ellipsis (`…`)—and can be toggled on or off anytime via the **Desktop notifications on suspend** checkbox in the popup (enabled by default).
 - **Domain Whitelist:** Prevent specific domains and their subdomains (e.g., `github.com`, `https://google.com`) from ever being suspended—either by typing a domain or clicking **+ Current** to whitelist the active tab.
 - **Built-in Safeguards:** Automatically skips the currently active tab, pinned tabs, tabs playing audio (`audible`), already discarded tabs, and internal `chrome://` pages.
 
@@ -31,8 +31,8 @@ Chrome-Tab-Suspender/
 │   └── icon128.png     # Chrome Web Store & install dialog icon (128x128)
 ├── manifest.json       # Extension configuration, icons, and permissions (Manifest V3)
 ├── background.js       # Service worker tracking tab activity, hover tooltip, ⏳/💤 indicators, notifications, and auto-suspension
-├── popup.html          # Extension popup UI, timer selector, and whitelist manager
-├── popup.js            # Logic for rendering tabs, manual suspension, and whitelist storage
+├── popup.html          # Extension popup UI, timer selector, notifications toggle, and whitelist manager
+├── popup.js            # Logic for rendering tabs, manual suspension, settings persistence, and whitelist storage
 ├── LICENSE             # MIT License
 └── README.md           # Project documentation
 ```
@@ -45,9 +45,9 @@ Chrome-Tab-Suspender/
 | :--- | :--- |
 | `tabs` | Query open tabs across windows and unload inactive tabs via `chrome.tabs.discard()`. |
 | `alarms` | Wake the background service worker periodically to check for inactive tabs. |
-| `storage` | Persist user timeout preferences, whitelisted domains, and tab last-active timestamps in `chrome.storage.local`. |
+| `storage` | Persist user timeout preferences, notification toggle state, whitelisted domains, and tab last-active timestamps in `chrome.storage.local`. |
 | `scripting` | Inject lightweight scripts to update the `⏳ 5s → 1s` countdown and `💤` suspended indicators on tab titles (`<all_urls>`). |
-| `notifications` | Display two-line desktop alerts with the tab's favicon and domain whenever a tab is suspended. |
+| `notifications` | Display two-line desktop alerts with the tab's favicon and domain whenever a tab is suspended (when enabled in the popup). |
 
 ---
 
@@ -68,10 +68,11 @@ Chrome-Tab-Suspender/
 ## Usage
 
 - **Configure Auto-Suspend:** Open the extension popup and select your preferred inactivity timeout from the dropdown menu. Hover over the toolbar icon to verify the active timeout (`Auto-suspend after 30 minutes`, `Auto-suspend: OFF`, etc.).
+- **Toggle Desktop Notifications:** In the popup, check or uncheck **Desktop notifications on suspend** to enable or silence desktop banners when tabs are suspended. Your preference is saved automatically in `chrome.storage.local`.
 - **Track Tab States in the Tab Bar:**
   - `⏳ 5s Page Title` → `⏳ 1s Page Title` — Tab will suspend within 5 seconds. Click the tab to cancel suspension and reset its timer.
   - `💤 Page Title` — Tab is currently suspended and unloaded from memory. Click the tab to reload it and clear the indicator.
-- **Desktop Alerts:** Whenever a tab suspends automatically or manually, a desktop banner displays the site's favicon, domain, and a two-line page title preview.
+- **Desktop Alerts:** Whenever a tab suspends automatically or manually (and notifications are enabled), a desktop banner displays the site's favicon, domain, and a two-line page title preview.
 - **Whitelist a Site:** Enter a domain (such as `github.com`) and click **Add**, or click **+ Current** to immediately protect the currently active website.
 - **Manual Suspend:** Click **Suspend** next to any eligible tab, or click **Suspend All Inactive** in the top-right header.
 
