@@ -5,6 +5,8 @@ const WARNING_THRESHOLD_MS = 5000;       // 5-second countdown window
 const WARNING_ICON = "⏳";
 const SUSPENDED_PREFIX = "💤 ";
 
+let cachedNotificationIcon = null;
+
 // Sync hover tooltip immediately every time the service worker wakes up
 syncActionTooltip();
 
@@ -150,9 +152,155 @@ async function setTabTitlePrefix(tabId, activePrefix) {
   }
 }
 
+// Generate a valid 64x64 PNG data URL so OS notification banners never reject the icon
+async function getSafeNotificationIcon() {
+  if (cachedNotificationIcon) return cachedNotificationIcon;
+
+  const canvas = new OffscreenCanvas(64, 64);
+  const ctx = canvas.getContext("2d");
+
+  ctx.fillStyle = "#1a73e8";
+  ctx.fillRect(0, 0, 64, 64);
+
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "bold 32px Arial, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText("zZ", 32, 34);
+
+  const blob = await canvas.convertToBlob({ type: "image/png" });
+  cachedNotificationIcon = await new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onloadend = () => resolve(reader.result);
+    reader.readAsDataURL(blob);
+  });
+
+  return cachedNotificationIcon;
+}
+
+function cleanNotificationTitle(title = "") {
+  const countdownRegex = new RegExp(`^${WARNING_ICON}\\s*\\d+s\\s+`);
+  return (
+    title
+      .replace(countdownRegex, "")
+      .replace(SUSPENDED_PREFIX, "")
+      .trim() || "Untitled Page"
+  );
+}
+
+function getHostnameLabel(url = "") {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return url || "tab";
+  }
+}
+
+function truncateTwoLines(text = "", maxLength = 85) {
+  const normalized = text.replace(/\s+/g, " ").trim();
+  if (normalized.length <= maxLength) return normalized;
+  return `${normalized.slice(0, maxLength - 1).trimEnd()}…`;
+}
+
+async function notifyTabSuspended(tab) {
+  if (!chrome.notifications?.create) return;
+
+  try {
+    const iconUrl = await getTabNotificationIcon(tab?.favIconUrl);
+    const cleanTitle = truncateTwoLines(cleanNotificationTitle(tab?.title), 85);
+    const host = getHostnameLabel(tab?.url);
+
+    chrome.notifications.create(
+      {
+        type: "basic",
+        iconUrl,
+        title: `Suspended • ${host}`,
+        message: cleanTitle
+      },
+      () => {
+        void chrome.runtime.lastError;
+      }
+    );
+  } catch {
+    // Ignore if OS notifications are disabled
+  }
+}
+
+
+async function getFallbackNotificationIcon() {
+  if (cachedNotificationIcon) return cachedNotificationIcon;
+
+  const canvas = new OffscreenCanvas(64, 64);
+  const ctx = canvas.getContext("2d");
+
+  ctx.fillStyle = "#1a73e8";
+  ctx.fillRect(0, 0, 64, 64);
+
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "bold 32px Arial, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText("zZ", 32, 34);
+
+  const blob = await canvas.convertToBlob({ type: "image/png" });
+  cachedNotificationIcon = await new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onloadend = () => resolve(reader.result);
+    reader.readAsDataURL(blob);
+  });
+
+  return cachedNotificationIcon;
+}
+
+// Fetch the tab's favicon and convert it to a clean 64x64 PNG data URL
+async function getTabNotificationIcon(favIconUrl) {
+  if (!favIconUrl || (!favIconUrl.startsWith("http://") && !favIconUrl.startsWith("https://") && !favIconUrl.startsWith("data:"))) {
+    return getFallbackNotificationIcon();
+  }
+
+  try {
+    const response = await fetch(favIconUrl);
+    if (!response.ok) return getFallbackNotificationIcon();
+
+    const rawBlob = await response.blob();
+    const bitmap = await createImageBitmap(rawBlob);
+
+    const canvas = new OffscreenCanvas(64, 64);
+    const ctx = canvas.getContext("2d");
+
+    // White rounded background so transparent dark favicons remain clearly visible
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.roundRect(0, 0, 64, 64, 12);
+    ctx.fill();
+
+    // Draw the website's favicon centered with padding
+    ctx.drawImage(bitmap, 10, 10, 44, 44);
+    bitmap.close();
+
+    const pngBlob = await canvas.convertToBlob({ type: "image/png" });
+    return await new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(reader.result);
+      reader.readAsDataURL(pngBlob);
+    });
+  } catch {
+    return getFallbackNotificationIcon();
+  }
+}
+
+
 async function suspendTabWithIndicator(tabId) {
+  let tabInfo = null;
+  try {
+    tabInfo = await chrome.tabs.get(tabId);
+  } catch {
+    tabInfo = null;
+  }
+
   await setTabTitlePrefix(tabId, SUSPENDED_PREFIX);
   await chrome.tabs.discard(tabId);
+  notifyTabSuspended(tabInfo);
 }
 
 // Periodic inactivity check with 5-second title countdown
