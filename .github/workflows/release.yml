@@ -1,0 +1,38 @@
+name: Build & Release Chrome Extension
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract version from tag
+        id: tag
+        run: echo "VERSION=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
+
+      - name: Package Chrome extension (.zip)
+        run: |
+          mkdir -p dist
+          zip -r "dist/Chrome-Tab-Suspender-${{ steps.tag.outputs.VERSION }}.zip" \
+            manifest.json \
+            background.js \
+            popup.html \
+            popup.js \
+            icons/ \
+            LICENSE
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/Chrome-Tab-Suspender-${{ steps.tag.outputs.VERSION }}.zip
+          generate_release_notes: true
