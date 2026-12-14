@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Chrome Tab Suspender</title>
+  <style>
+    body {
+      width: 340px;
+      font-family: system-ui, -apple-system, sans-serif;
+      padding: 12px;
+      margin: 0;
+    }
+    h3 {
+      margin: 0 0 10px 0;
+      font-size: 15px;
+      border-bottom: 1px solid #e0e0e0;
+      padding-bottom: 6px;
+    }
+    ul {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+      max-height: 360px;
+      overflow-y: auto;
+    }
+    li {
+      padding: 6px 4px;
+      border-bottom: 1px solid #f0f0f0;
+      font-size: 13px;
+    }
+    .tab-title {
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .tab-url {
+      color: #666;
+      font-size: 11px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  </style>
+</head>
+<body>
+  <h3>Opened Tabs (<span id="tab-count">0</span>)</h3>
+  <ul id="tab-list"></ul>
+  <script src="popup.js"></script>
+</body>
+</html>
