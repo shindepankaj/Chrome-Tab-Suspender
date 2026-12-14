@@ -2,8 +2,8 @@ const ALARM_NAME = "checkInactiveTabs";
 const DEFAULT_TIMEOUT_MINUTES = 10 / 60; // 10 seconds for testing
 const CHECK_INTERVAL_MINUTES = 1 / 60;   // Check every 1 second for accurate 5s countdown
 const WARNING_THRESHOLD_MS = 5000;       // 5-second countdown window
-const WARNING_ICON = "⏳";
-const SUSPENDED_PREFIX = "💤 ";
+const WARNING_ICON = "\u23F3";          // ⏳ (ASCII-safe escape)
+const SUSPENDED_PREFIX = "\uD83D\uDCA4 "; // 💤 (ASCII-safe surrogate pair escape)
 
 let cachedNotificationIcon = null;
 
@@ -30,7 +30,7 @@ async function initialize() {
     await chrome.storage.local.set({ suspendAfterMinutes: activeTimeout });
   }
   if (whitelistedDomains === undefined) {
-    await chrome.storage.local.set({ whitelistedDomains: new Array() });
+    await chrome.storage.local.set({ whitelistedDomains: [] });
   }
 
   await updateActionTooltip(activeTimeout);
@@ -132,60 +132,131 @@ function isUrlWhitelisted(url, whitelistedDomains) {
   }
 }
 
-// Strip any existing "⏳ Xs " or "💤 " prefix and apply the new prefix (or restore clean title)
+// Store clean original title per page window, guard against SPA/dynamic title overwrites via MutationObserver,
+// and apply or clear the prefix cleanly without stacking
 async function setTabTitlePrefix(tabId, activePrefix) {
   try {
     await chrome.scripting.executeScript({
       target: { tabId },
-      func: (prefix, warnIcon, suspPrefix) => {
-        const countdownRegex = new RegExp(`^${warnIcon}\\s*\\d+s\\s+`);
-        const cleanTitle = document.title
-          .replace(countdownRegex, "")
-          .replace(suspPrefix, "");
+      func: (prefix) => {
+        const stripPrefixes = (str) => {
+          let s = String(str || "");
+          let changed = true;
+          while (changed) {
+            changed = false;
+            const trimmed = s.replace(/^[\s\uFE0F]+/, "");
+            if (trimmed !== s) {
+              s = trimmed;
+              changed = true;
+            }
+            // Strip hourglass countdown prefix (⏳ + optional variation selector + optional space + digits + "s")
+            if (s.startsWith("\u23F3")) {
+              s = s.slice(1).replace(/^[\uFE0F\s]*\d+s\s*/i, "");
+              changed = true;
+            }
+            // Strip sleeping emoji prefix (💤 + optional variation selector + optional space)
+            if (s.startsWith("\uD83D\uDCA4")) {
+              s = s.slice(2).replace(/^[\uFE0F\s]*/, "");
+              changed = true;
+            }
+          }
+          return s;
+        };
 
-        document.title = prefix ? prefix + cleanTitle : cleanTitle;
+        const applyGuardedTitle = () => {
+          const pfx = window.__ctsActivePrefix;
+          const base = window.__ctsCleanTitle || stripPrefixes(document.title) || "Untitled Page";
+          const desired = pfx ? `${pfx}${base}` : base;
+
+          if (document.title !== desired) {
+            window.__ctsInternalWrite = true;
+            document.title = desired;
+            window.__ctsInternalWrite = false;
+          }
+        };
+
+        // Initialize one-time MutationObserver to intercept dynamic SPA title updates (e.g., YouTube, Gmail)
+        if (!window.__ctsTitleObserver) {
+          const handleTitleMutation = () => {
+            if (window.__ctsInternalWrite) return;
+
+            const current = document.title || "";
+            const hasOurPrefix =
+              current.startsWith("\u23F3") || current.startsWith("\uD83D\uDCA4");
+
+            // Capture the site's updated underlying title without losing our active prefix
+            const stripped = stripPrefixes(current);
+            if (stripped.length > 0) {
+              window.__ctsCleanTitle = stripped;
+            }
+
+            if (window.__ctsActivePrefix && !hasOurPrefix) {
+              applyGuardedTitle();
+            }
+          };
+
+          const observer = new MutationObserver(handleTitleMutation);
+          const titleEl = document.querySelector("title");
+
+          if (titleEl) {
+            observer.observe(titleEl, {
+              childList: true,
+              characterData: true,
+              subtree: true
+            });
+          } else if (document.head) {
+            observer.observe(document.head, {
+              childList: true,
+              subtree: true
+            });
+          }
+
+          window.__ctsTitleObserver = observer;
+        }
+
+        // Capture initial clean title if not yet stored
+        if (!window.__ctsCleanTitle) {
+          window.__ctsCleanTitle = stripPrefixes(document.title);
+        }
+
+        // Update active prefix state ("⏳ 4s ", "💤 ", or null when restoring)
+        window.__ctsActivePrefix = prefix || null;
+
+        // Disconnect observer when prefix is cleared (user returned to tab or page reloaded)
+        if (!window.__ctsActivePrefix && window.__ctsTitleObserver) {
+          window.__ctsTitleObserver.disconnect();
+          window.__ctsTitleObserver = null;
+        }
+
+        applyGuardedTitle();
       },
-      args: [activePrefix, WARNING_ICON, SUSPENDED_PREFIX]
+      args: [activePrefix]
     });
   } catch {
     // Ignore restricted pages (chrome://, Chrome Web Store, PDF viewer)
   }
 }
 
-// Generate a valid 64x64 PNG data URL so OS notification banners never reject the icon
-async function getSafeNotificationIcon() {
-  if (cachedNotificationIcon) return cachedNotificationIcon;
-
-  const canvas = new OffscreenCanvas(64, 64);
-  const ctx = canvas.getContext("2d");
-
-  ctx.fillStyle = "#1a73e8";
-  ctx.fillRect(0, 0, 64, 64);
-
-  ctx.fillStyle = "#ffffff";
-  ctx.font = "bold 32px Arial, sans-serif";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText("zZ", 32, 34);
-
-  const blob = await canvas.convertToBlob({ type: "image/png" });
-  cachedNotificationIcon = await new Promise((resolve) => {
-    const reader = new FileReader();
-    reader.onloadend = () => resolve(reader.result);
-    reader.readAsDataURL(blob);
-  });
-
-  return cachedNotificationIcon;
-}
-
 function cleanNotificationTitle(title = "") {
-  const countdownRegex = new RegExp(`^${WARNING_ICON}\\s*\\d+s\\s+`);
-  return (
-    title
-      .replace(countdownRegex, "")
-      .replace(SUSPENDED_PREFIX, "")
-      .trim() || "Untitled Page"
-  );
+  let s = String(title || "");
+  let changed = true;
+  while (changed) {
+    changed = false;
+    const trimmed = s.replace(/^[\s\uFE0F]+/, "");
+    if (trimmed !== s) {
+      s = trimmed;
+      changed = true;
+    }
+    if (s.startsWith("\u23F3")) {
+      s = s.slice(1).replace(/^[\uFE0F\s]*\d+s\s*/i, "");
+      changed = true;
+    }
+    if (s.startsWith("\uD83D\uDCA4")) {
+      s = s.slice(2).replace(/^[\uFE0F\s]*/, "");
+      changed = true;
+    }
+  }
+  return s.trim() || "Untitled Page";
 }
 
 function getHostnameLabel(url = "") {
@@ -206,7 +277,7 @@ async function notifyTabSuspended(tab) {
   if (!chrome.notifications?.create) return;
 
   try {
-    const iconUrl = await getTabNotificationIcon(tab?.favIconUrl);
+    const iconUrl = await getTabNotificationIcon(tab);
     const cleanTitle = truncateTwoLines(cleanNotificationTitle(tab?.title), 85);
     const host = getHostnameLabel(tab?.url);
 
@@ -225,7 +296,6 @@ async function notifyTabSuspended(tab) {
     // Ignore if OS notifications are disabled
   }
 }
-
 
 async function getFallbackNotificationIcon() {
   if (cachedNotificationIcon) return cachedNotificationIcon;
@@ -252,23 +322,54 @@ async function getFallbackNotificationIcon() {
   return cachedNotificationIcon;
 }
 
-// Fetch the tab's favicon and convert it to a clean 64x64 PNG data URL
-async function getTabNotificationIcon(favIconUrl) {
-  if (!favIconUrl || (!favIconUrl.startsWith("http://") && !favIconUrl.startsWith("https://") && !favIconUrl.startsWith("data:"))) {
+// Helper to fetch an image URL and decode it into an ImageBitmap
+async function fetchImageBitmap(url) {
+  if (!url) return null;
+  try {
+    const response = await fetch(url);
+    if (!response.ok) return null;
+
+    const rawBlob = await response.blob();
+    if (!rawBlob.size || rawBlob.type === "image/svg+xml") return null;
+
+    return await createImageBitmap(rawBlob);
+  } catch {
+    return null;
+  }
+}
+
+// Fetch the tab's rasterized favicon (via Chrome's _favicon API first) and render onto a 64x64 rounded card
+async function getTabNotificationIcon(tab) {
+  let bitmap = null;
+
+  // 1. Try Chrome's built-in _favicon/ cache (automatically rasterizes SVG icons like GitHub into PNG)
+  if (tab?.url && (tab.url.startsWith("http://") || tab.url.startsWith("https://"))) {
+    const cachedFaviconUrl = new URL(chrome.runtime.getURL("/_favicon/"));
+    cachedFaviconUrl.searchParams.set("pageUrl", tab.url);
+    cachedFaviconUrl.searchParams.set("size", "64");
+    bitmap = await fetchImageBitmap(cachedFaviconUrl.toString());
+  }
+
+  // 2. Fallback to tab.favIconUrl if _favicon/ didn't return a bitmap
+  if (
+    !bitmap &&
+    tab?.favIconUrl &&
+    (tab.favIconUrl.startsWith("http://") ||
+      tab.favIconUrl.startsWith("https://") ||
+      tab.favIconUrl.startsWith("data:"))
+  ) {
+    bitmap = await fetchImageBitmap(tab.favIconUrl);
+  }
+
+  if (!bitmap) {
     return getFallbackNotificationIcon();
   }
 
   try {
-    const response = await fetch(favIconUrl);
-    if (!response.ok) return getFallbackNotificationIcon();
-
-    const rawBlob = await response.blob();
-    const bitmap = await createImageBitmap(rawBlob);
-
     const canvas = new OffscreenCanvas(64, 64);
     const ctx = canvas.getContext("2d");
 
-    // White rounded background so transparent dark favicons remain clearly visible
+    // White rounded background so transparent dark favicons (like GitHub's Octocat) remain clearly visible
     ctx.fillStyle = "#ffffff";
     ctx.beginPath();
     ctx.roundRect(0, 0, 64, 64, 12);
@@ -288,7 +389,6 @@ async function getTabNotificationIcon(favIconUrl) {
     return getFallbackNotificationIcon();
   }
 }
-
 
 async function suspendTabWithIndicator(tabId) {
   let tabInfo = null;
@@ -310,7 +410,7 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
   const {
     suspendAfterMinutes = DEFAULT_TIMEOUT_MINUTES,
     tabLastActive = {},
-    whitelistedDomains = new Array()
+    whitelistedDomains = []
   } = await chrome.storage.local.get([
     "suspendAfterMinutes",
     "tabLastActive",
