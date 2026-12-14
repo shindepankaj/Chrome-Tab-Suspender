@@ -20,6 +20,19 @@ jobs:
         id: tag
         run: echo "VERSION=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
 
+      - name: Verify tag matches manifest.json version
+        run: |
+          TAG_VERSION="${{ steps.tag.outputs.VERSION }}"
+          CLEAN_TAG_VERSION="${TAG_VERSION#v}"
+          MANIFEST_VERSION=$(jq -r '.version' manifest.json)
+
+          if [ "$CLEAN_TAG_VERSION" != "$MANIFEST_VERSION" ]; then
+            echo "❌ Version mismatch: Git tag is '$TAG_VERSION' ($CLEAN_TAG_VERSION), but manifest.json has '$MANIFEST_VERSION'."
+            exit 1
+          fi
+
+          echo "✅ Verified version match: $MANIFEST_VERSION"
+
       - name: Package Chrome extension (.zip)
         run: |
           mkdir -p dist
