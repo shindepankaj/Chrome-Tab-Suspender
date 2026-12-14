@@ -1,0 +1,87 @@
+name: Track Repo Traffic
+
+on:
+  schedule:
+    - cron: '0 0 * * *' # Runs daily at midnight UTC (5:30 AM IST)
+  workflow_dispatch:     # Allows manual runs anytime from the Actions tab
+
+permissions:
+  contents: write
+
+jobs:
+  track-traffic:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Fetch and log daily GitHub traffic and releases
+        env:
+          GH_TOKEN: ${{ secrets.TRAFFIC_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          mkdir -p traffic-logs
+
+          # Use yesterday's UTC date on scheduled midnight runs, or today's UTC date on manual runs
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            TARGET_DATE=$(date -u -d "yesterday" +"%Y-%m-%d")
+          else
+            TARGET_DATE=$(date -u +"%Y-%m-%d")
+          fi
+
+          echo "TARGET_DATE=$TARGET_DATE" >> "$GITHUB_ENV"
+
+          # Fetch clones, views, and all releases via GitHub API
+          CLONES=$(gh api "repos/$REPO/traffic/clones")
+          VIEWS=$(gh api "repos/$REPO/traffic/views")
+          RELEASES=$(gh api --paginate --slurp "repos/$REPO/releases")
+
+          # Extract single-day metrics matching TARGET_DATE (defaults to 0 if no traffic)
+          DAY_CLONES=$(echo "$CLONES" | jq -r --arg d "$TARGET_DATE" '[.clones[] | select(.timestamp | startswith($d)) | .count][0] // 0')
+          DAY_UNIQUE_CLONES=$(echo "$CLONES" | jq -r --arg d "$TARGET_DATE" '[.clones[] | select(.timestamp | startswith($d)) | .uniques][0] // 0')
+          DAY_VIEWS=$(echo "$VIEWS" | jq -r --arg d "$TARGET_DATE" '[.views[] | select(.timestamp | startswith($d)) | .count][0] // 0')
+          DAY_UNIQUE_VIEWS=$(echo "$VIEWS" | jq -r --arg d "$TARGET_DATE" '[.views[] | select(.timestamp | startswith($d)) | .uniques][0] // 0')
+          TOTAL_DOWNLOADS=$(echo "$RELEASES" | jq '[.[][] | .assets[]?.download_count] | add // 0')
+
+          # Write daily report
+          cat << EOF > /tmp/daily_report.md
+          ## $TARGET_DATE
+          - **Clones:** $DAY_CLONES total ($DAY_UNIQUE_CLONES unique)
+          - **Views:** $DAY_VIEWS total ($DAY_UNIQUE_VIEWS unique)
+          - **Release Downloads (All-Time):** $TOTAL_DOWNLOADS total
+          EOF
+
+          echo "$RELEASES" | jq -r '.[][] | select(.assets | length > 0) | .tag_name as $tag | .assets[] | "  - `\($tag)` / \(.name): \(.download_count) downloads"' >> /tmp/daily_report.md
+          echo "" >> /tmp/daily_report.md
+
+          # Append to permanent log file
+          cat /tmp/daily_report.md >> traffic-logs/history.md
+
+      - name: Commit updated traffic logs
+        run: |
+          git config --local user.email "action@github.com"
+          git config --local user.name "GitHub Action"
+          git add traffic-logs/history.md
+          if ! git diff --staged --quiet; then
+            git commit -m "Update daily traffic and release stats for $TARGET_DATE"
+            git pull --rebase
+            git push
+          fi
+
+      - name: Send daily traffic email
+        if: env.MAIL_ENABLED == 'true'
+        env:
+          MAIL_ENABLED: ${{ secrets.MAIL_USERNAME != '' && 'true' || 'false' }}
+        uses: dawidd6/action-send-mail@v3
+        with:
+          server_address: smtp.gmail.com
+          server_port: 465
+          secure: true
+          username: ${{ secrets.MAIL_USERNAME }}
+          password: ${{ secrets.MAIL_PASSWORD }}
+          subject: "GitHub Traffic Report (${{ github.repository }}) - ${{ env.TARGET_DATE }}"
+          to: ${{ secrets.MAIL_TO }}
+          from: "GitHub Traffic Bot <${{ secrets.MAIL_USERNAME }}>"
+          html_body: file:///tmp/daily_report.md
+          convert_markdown: true
