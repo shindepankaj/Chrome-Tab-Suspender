@@ -1,62 +1,85 @@
-Chrome Tab Suspender
+# Chrome Tab Suspender
 
+![Manifest V3](https://shields.io)
+![License: MIT](https://shields.io)
 
 A lightweight Manifest V3 Chrome extension built with vanilla JavaScript to view, manage, and automatically suspend inactive browser tabs, reducing memory usage while keeping your workspace organized.
 
-Features
+---
 
-• Tab Overview: Lists all currently opened tabs across every active Chrome window with a live tab count and status badges (Active, Suspended, Whitelisted, Protected).
-• One-Click & Bulk Suspension: Suspend individual tabs or click Suspend All Inactive to immediately free RAM using Chrome's native chrome.tabs.discard() API without closing tabs or losing their position.
-• Automatic Inactivity Timer: Uses a Manifest V3 background service worker (background.js) and chrome.alarms to automatically suspend background tabs after a configurable period of inactivity (10-second test mode, 5 mins, 15 mins, 30 mins, 1 hour, 2 hours, or Never).
-• Tab Title Status Indicators (⏳ & 💤):
-   • ⏳ Pre-Suspension Warning: Prepends an ⏳ prefix to the browser tab's title and highlights the tab row in amber with a live countdown in the popup during the final 5 seconds before suspension.
-   • 💤 Suspended State: Replaces ⏳ with a 💤 prefix on the browser tab title (for both automatic and manual suspensions) so suspended tabs are easy to spot in Chrome's tab bar. Clicking the tab reloads it and automatically restores its original title.
-• Domain Whitelist: Prevent specific domains and their subdomains (e.g., github.com, mail.google.com) from ever being suspended—either by typing a domain or clicking + Current to whitelist the active tab.
-• Built-in Safeguards: Automatically skips the currently active tab, pinned tabs, tabs playing audio (audible), already discarded tabs, and internal chrome:// pages.
+## Features
 
-Project Structure
+- **Tab Overview:** Lists all currently opened tabs across every active Chrome window with a live tab count and status badges (`Active`, `Suspended`, `Whitelisted`, `Protected`).
+- **One-Click & Bulk Suspension:** Suspend individual tabs or click **Suspend All Inactive** to immediately free RAM using Chrome's native `chrome.tabs.discard()` API without closing tabs or losing their position.
+- **Automatic Inactivity Timer & Hover Tooltip:** Uses a Manifest V3 background service worker (`background.js`) and `chrome.alarms` to automatically suspend background tabs after a configurable period of inactivity (10-second test mode, 5 mins, 15 mins, 30 mins, 1 hour, 2 hours, or Never). Hovering over the extension icon in the toolbar displays the active auto-suspend timeout (e.g., `Chrome Tab Suspender — Auto-suspend after 30 minutes` or `OFF`).
+- **Tab Title Status Indicators (`⏳` & `💤`):**
+  - **`⏳` Pre-Suspension Warning:** Prepends an `⏳` prefix to the browser tab's title and highlights the tab row in amber with a live countdown in the popup during the final 5 seconds before suspension.
+  - **`💤` Suspended State:** Replaces `⏳` with a `💤` prefix on the browser tab title (for both automatic and manual suspensions) so suspended tabs are easy to spot in Chrome's tab bar. Clicking the tab reloads it and automatically restores its original title.
+- **Domain Whitelist:** Prevent specific domains and their subdomains (e.g., `github.com`, `https://google.com`) from ever being suspended—either by typing a domain or clicking **+ Current** to whitelist the active tab.
+- **Built-in Safeguards:** Automatically skips the currently active tab, pinned tabs, tabs playing audio (`audible`), already discarded tabs, and internal `chrome://` pages.
 
-Show Code
-Download diagram SVG
+---
 
-Permissions Explained
+## Project Structure
 
+```text
+Chrome-Tab-Suspender/
+├── icons/
+│   ├── icon16.png      # Toolbar & favicon size icon (16x16)
+│   ├── icon48.png      # Extensions management page icon (48x48)
+│   └── icon128.png     # Chrome Web Store & install dialog icon (128x128)
+├── manifest.json       # Extension configuration, icons, and permissions (Manifest V3)
+├── background.js       # Service worker tracking tab activity, hover tooltip, ⏳/💤 indicators, and auto-suspension
+├── popup.html          # Extension popup UI, timer selector, and whitelist manager
+├── popup.js            # Logic for rendering tabs, countdown highlights, and whitelist storage
+├── LICENSE             # MIT License
+└── README.md           # Project documentation
+```
 
-Permission  Purpose
-tabs
-   Query open tabs across windows and unload inactive tabs via chrome.tabs.discard().
-alarms
-   Wake the background service worker periodically to check for inactive tabs.
-storage
-   Persist user timeout preferences, whitelisted domains, and tab last-active timestamps in chrome.storage.local.
-scripting
-   Inject lightweight scripts to prepend and clear the ⏳ warning and 💤 suspended indicators on tab titles (<all_urls>).
+---
 
+## Permissions Explained
 
-Installation (Developer Mode)
+| Permission | Purpose |
+| :--- | :--- |
+| `tabs` | Query open tabs across windows and unload inactive tabs via `chrome.tabs.discard()`. |
+| `alarms` | Wake the background service worker periodically to check for inactive tabs. |
+| `storage` | Persist user timeout preferences, whitelisted domains, and tab last-active timestamps in `chrome.storage.local`. |
+| `scripting` | Inject lightweight scripts to prepend and clear the `⏳` warning and `💤` suspended indicators on tab titles (`<all_urls>`). |
 
-1. Clone or download this repository:bash
-git clone https://github.com/shindepankaj/Chrome-Tab-Suspender.git
-Use code with caution.
-(Or download the latest release .zip from the Releases page and extract it.)
-2. Open Chrome and navigate to chrome://extensions/.
-3. Toggle on Developer mode in the top-right corner.
-4. Click Load unpacked and select the Chrome-Tab-Suspender folder.
-5. Pin Chrome Tab Suspender to your toolbar and click its icon to configure your inactivity timer, manage whitelisted domains, and suspend tabs.
+---
 
-Usage
+## Installation (Developer Mode)
 
-• Configure Auto-Suspend: Open the extension popup and select your preferred inactivity timeout from the dropdown menu.
-• Track Tab States in the Tab Bar:
-   • ⏳ Page Title — Tab will suspend within 5 seconds (highlighted in warm amber in the popup).
-   • 💤 Page Title — Tab is currently suspended and unloaded from memory. Click the tab to reload it and clear the indicator.
-• Whitelist a Site: Enter a domain (such as github.com) and click Add, or click + Current to immediately protect the currently active website.
-• Manual Suspend: Click Suspend next to any eligible tab, or click Suspend All Inactive in the top-right header.
+1. **Clone or download** this repository:
+   ```bash
+   git clone https://github.com
+   ```
+   *(Or download the latest release `.zip` from the [Releases](https://github.com) page and extract it.)*
+2. Open Chrome and navigate to `chrome://extensions/`.
+3. Toggle on **Developer mode** in the top-right corner.
+4. Click **Load unpacked** and select the `Chrome-Tab-Suspender` folder.
+5. Pin **Chrome Tab Suspender** to your toolbar and hover over its icon anytime to check the active auto-suspend timeout.
 
-Contributing
+---
+
+## Usage
+
+- **Configure Auto-Suspend:** Open the extension popup and select your preferred inactivity timeout from the dropdown menu. Hover over the toolbar icon to verify the active timeout (`Auto-suspend after 30 minutes`, `Auto-suspend: OFF`, etc.).
+- **Track Tab States in the Tab Bar:**
+  - `⏳ Page Title` — Tab will suspend within 5 seconds (highlighted in warm amber in the popup).
+  - `💤 Page Title` — Tab is currently suspended and unloaded from memory. Click the tab to reload it and clear the indicator.
+- **Whitelist a Site:** Enter a domain (such as `github.com`) and click **Add**, or click **+ Current** to immediately protect the currently active website.
+- **Manual Suspend:** Click **Suspend** next to any eligible tab, or click **Suspend All Inactive** in the top-right header.
+
+---
+
+## Contributing
 
 Contributions, issues, and feature requests are welcome. Feel free to open an issue or submit a pull request.
 
-License
+---
 
-This project is licensed under the MIT License.
+## License
+
+This project is licensed under the [MIT License](LICENSE).

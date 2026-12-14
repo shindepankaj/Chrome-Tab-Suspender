@@ -5,8 +5,17 @@ const WARNING_THRESHOLD_MS = 5000;       // 5-second warning window
 const WARNING_PREFIX = "⏳ ";
 const SUSPENDED_PREFIX = "💤 ";
 
+// Sync hover tooltip immediately every time the service worker wakes up
+syncActionTooltip();
+
 chrome.runtime.onInstalled.addListener(initialize);
 chrome.runtime.onStartup.addListener(initialize);
+
+async function syncActionTooltip() {
+  const { suspendAfterMinutes } = await chrome.storage.local.get("suspendAfterMinutes");
+  const activeTimeout = suspendAfterMinutes ?? DEFAULT_TIMEOUT_MINUTES;
+  await updateActionTooltip(activeTimeout);
+}
 
 async function initialize() {
   const { suspendAfterMinutes, whitelistedDomains } = await chrome.storage.local.get([
@@ -14,12 +23,15 @@ async function initialize() {
     "whitelistedDomains"
   ]);
 
+  const activeTimeout = suspendAfterMinutes ?? DEFAULT_TIMEOUT_MINUTES;
   if (suspendAfterMinutes === undefined) {
-    await chrome.storage.local.set({ suspendAfterMinutes: DEFAULT_TIMEOUT_MINUTES });
+    await chrome.storage.local.set({ suspendAfterMinutes: activeTimeout });
   }
   if (whitelistedDomains === undefined) {
     await chrome.storage.local.set({ whitelistedDomains: [] });
   }
+
+  await updateActionTooltip(activeTimeout);
 
   const tabs = await chrome.tabs.query({});
   const now = Date.now();
@@ -35,6 +47,41 @@ async function initialize() {
   await chrome.alarms.clear(ALARM_NAME);
   chrome.alarms.create(ALARM_NAME, { periodInMinutes: CHECK_INTERVAL_MINUTES });
 }
+
+// Format minutes into a human-readable hover label (e.g., "10 seconds", "30 minutes", "1 hour", "OFF")
+function formatHoverTime(minutes) {
+  if (!minutes || minutes <= 0) return "OFF";
+  if (minutes < 1) {
+    const secs = Math.round(minutes * 60);
+    return `${secs} ${secs === 1 ? "second" : "seconds"}`;
+  }
+  if (minutes >= 60 && minutes % 60 === 0) {
+    const hrs = minutes / 60;
+    return `${hrs} ${hrs === 1 ? "hour" : "hours"}`;
+  }
+  const mins = Math.round(minutes);
+  return `${mins} ${mins === 1 ? "minute" : "minutes"}`;
+}
+
+// Clear any badge text and update the hover tooltip with the active auto-suspend time
+async function updateActionTooltip(minutes) {
+  const label = formatHoverTime(minutes);
+  const isOff = label === "OFF";
+
+  await chrome.action.setBadgeText({ text: "" });
+  await chrome.action.setTitle({
+    title: isOff
+      ? "Chrome Tab Suspender — Auto-suspend: OFF"
+      : `Chrome Tab Suspender — Auto-suspend after ${label}`
+  });
+}
+
+// Update hover tooltip immediately whenever the user changes the timeout in popup.js
+chrome.storage.onChanged.addListener((changes, areaName) => {
+  if (areaName === "local" && changes.suspendAfterMinutes) {
+    updateActionTooltip(changes.suspendAfterMinutes.newValue);
+  }
+});
 
 // Reset timer and clear any prefix when switching back to a tab
 chrome.tabs.onActivated.addListener(async ({ tabId }) => {
@@ -107,12 +154,13 @@ async function setTabTitlePrefix(tabId, activePrefix) {
   }
 }
 
-// Helper: prepend "💤 " and discard the tab
+// Prepend "💤 " and discard the tab
 async function suspendTabWithIndicator(tabId) {
   await setTabTitlePrefix(tabId, SUSPENDED_PREFIX);
   await chrome.tabs.discard(tabId);
 }
 
+// Periodic inactivity check
 chrome.alarms.onAlarm.addListener(async (alarm) => {
   if (alarm.name !== ALARM_NAME) return;
 
