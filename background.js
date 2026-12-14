@@ -1,8 +1,8 @@
 const ALARM_NAME = "checkInactiveTabs";
 const DEFAULT_TIMEOUT_MINUTES = 10 / 60; // 10 seconds for testing
-const CHECK_INTERVAL_MINUTES = 1 / 60;   // Check every 1 second for accurate 5s warning
-const WARNING_THRESHOLD_MS = 5000;       // 5-second warning window
-const WARNING_PREFIX = "⏳ ";
+const CHECK_INTERVAL_MINUTES = 1 / 60;   // Check every 1 second for accurate 5s countdown
+const WARNING_THRESHOLD_MS = 5000;       // 5-second countdown window
+const WARNING_ICON = "⏳";
 const SUSPENDED_PREFIX = "💤 ";
 
 // Sync hover tooltip immediately every time the service worker wakes up
@@ -28,7 +28,7 @@ async function initialize() {
     await chrome.storage.local.set({ suspendAfterMinutes: activeTimeout });
   }
   if (whitelistedDomains === undefined) {
-    await chrome.storage.local.set({ whitelistedDomains: [] });
+    await chrome.storage.local.set({ whitelistedDomains: new Array() });
   }
 
   await updateActionTooltip(activeTimeout);
@@ -48,7 +48,6 @@ async function initialize() {
   chrome.alarms.create(ALARM_NAME, { periodInMinutes: CHECK_INTERVAL_MINUTES });
 }
 
-// Format minutes into a human-readable hover label (e.g., "10 seconds", "30 minutes", "1 hour", "OFF")
 function formatHoverTime(minutes) {
   if (!minutes || minutes <= 0) return "OFF";
   if (minutes < 1) {
@@ -63,7 +62,6 @@ function formatHoverTime(minutes) {
   return `${mins} ${mins === 1 ? "minute" : "minutes"}`;
 }
 
-// Clear any badge text and update the hover tooltip with the active auto-suspend time
 async function updateActionTooltip(minutes) {
   const label = formatHoverTime(minutes);
   const isOff = label === "OFF";
@@ -76,14 +74,13 @@ async function updateActionTooltip(minutes) {
   });
 }
 
-// Update hover tooltip immediately whenever the user changes the timeout in popup.js
 chrome.storage.onChanged.addListener((changes, areaName) => {
   if (areaName === "local" && changes.suspendAfterMinutes) {
     updateActionTooltip(changes.suspendAfterMinutes.newValue);
   }
 });
 
-// Reset timer and clear any prefix when switching back to a tab
+// Reset timer and clear any countdown or suspended prefix when switching back to a tab
 chrome.tabs.onActivated.addListener(async ({ tabId }) => {
   await updateTabTimestamp(tabId);
   await setTabTitlePrefix(tabId, null);
@@ -102,7 +99,7 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
   await chrome.storage.local.set({ tabLastActive });
 });
 
-// Listen for manual suspend requests from popup.js so they also get the 💤 prefix
+// Listen for manual suspend requests from popup.js
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message.type === "SUSPEND_TAB" && message.tabId) {
     suspendTabWithIndicator(message.tabId)
@@ -133,41 +130,39 @@ function isUrlWhitelisted(url, whitelistedDomains) {
   }
 }
 
-// Set "⏳ ", "💤 ", or pass null to remove both prefixes
+// Strip any existing "⏳ Xs " or "💤 " prefix and apply the new prefix (or restore clean title)
 async function setTabTitlePrefix(tabId, activePrefix) {
   try {
     await chrome.scripting.executeScript({
       target: { tabId },
-      func: (prefix, warnPrefix, suspPrefix) => {
-        let cleanTitle = document.title;
-        if (cleanTitle.startsWith(warnPrefix)) {
-          cleanTitle = cleanTitle.slice(warnPrefix.length);
-        } else if (cleanTitle.startsWith(suspPrefix)) {
-          cleanTitle = cleanTitle.slice(suspPrefix.length);
-        }
+      func: (prefix, warnIcon, suspPrefix) => {
+        const countdownRegex = new RegExp(`^${warnIcon}\\s*\\d+s\\s+`);
+        const cleanTitle = document.title
+          .replace(countdownRegex, "")
+          .replace(suspPrefix, "");
+
         document.title = prefix ? prefix + cleanTitle : cleanTitle;
       },
-      args: [activePrefix, WARNING_PREFIX, SUSPENDED_PREFIX]
+      args: [activePrefix, WARNING_ICON, SUSPENDED_PREFIX]
     });
   } catch {
-    // Ignore restricted pages (e.g., chrome://, Chrome Web Store, PDF viewer)
+    // Ignore restricted pages (chrome://, Chrome Web Store, PDF viewer)
   }
 }
 
-// Prepend "💤 " and discard the tab
 async function suspendTabWithIndicator(tabId) {
   await setTabTitlePrefix(tabId, SUSPENDED_PREFIX);
   await chrome.tabs.discard(tabId);
 }
 
-// Periodic inactivity check
+// Periodic inactivity check with 5-second title countdown
 chrome.alarms.onAlarm.addListener(async (alarm) => {
   if (alarm.name !== ALARM_NAME) return;
 
   const {
     suspendAfterMinutes = DEFAULT_TIMEOUT_MINUTES,
     tabLastActive = {},
-    whitelistedDomains = []
+    whitelistedDomains = new Array()
   } = await chrome.storage.local.get([
     "suspendAfterMinutes",
     "tabLastActive",
@@ -184,7 +179,7 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
     if (!tab.id || tab.active || tab.discarded || tab.audible || tab.pinned) {
       continue;
     }
-    if (!tab.url || !/^https?:\/\//i.test(tab.url)) {
+    if (!tab.url || (!tab.url.startsWith("http://") && !tab.url.startsWith("https://"))) {
       continue;
     }
     if (isUrlWhitelisted(tab.url, whitelistedDomains)) {
@@ -201,8 +196,11 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
         console.error(`Auto-suspend failed for tab ${tab.id}:`, err);
       }
     } else if (remainingMs <= WARNING_THRESHOLD_MS) {
-      if (!tab.title?.startsWith(WARNING_PREFIX)) {
-        await setTabTitlePrefix(tab.id, WARNING_PREFIX);
+      const secsLeft = Math.max(1, Math.ceil(remainingMs / 1000));
+      const countdownPrefix = `${WARNING_ICON} ${secsLeft}s `;
+
+      if (!tab.title?.startsWith(countdownPrefix)) {
+        await setTabTitlePrefix(tab.id, countdownPrefix);
       }
     }
   }
