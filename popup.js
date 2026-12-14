@@ -112,7 +112,8 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   async function suspendTab(tab, li, btn) {
     try {
-      await chrome.tabs.discard(tab.id);
+      await chrome.runtime.sendMessage({ type: "SUSPEND_TAB", tabId: tab.id });
+      li.classList.remove("about-to-suspend");
       li.classList.add("discarded");
       btn.textContent = "Suspended";
       btn.disabled = true;
@@ -120,6 +121,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       console.error(`Failed to suspend tab ${tab.id}:`, error);
     }
   }
+
 
   async function renderTabs() {
     tabList.innerHTML = "";
@@ -175,7 +177,9 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     await Promise.all(
       suspendableTabs.map((tab) =>
-        chrome.tabs.discard(tab.id).catch((err) => console.error(err))
+        chrome.runtime
+          .sendMessage({ type: "SUSPEND_TAB", tabId: tab.id })
+          .catch((err) => console.error(err))
       )
     );
 
