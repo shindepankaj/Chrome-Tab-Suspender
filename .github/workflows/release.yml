@@ -15,23 +15,47 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
 
       - name: Extract version from tag
         id: tag
         run: echo "VERSION=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
 
-      - name: Verify tag matches manifest.json version
+      - name: Sync manifest.json version with tag
         run: |
           TAG_VERSION="${{ steps.tag.outputs.VERSION }}"
           CLEAN_TAG_VERSION="${TAG_VERSION#v}"
           MANIFEST_VERSION=$(jq -r '.version' manifest.json)
 
           if [ "$CLEAN_TAG_VERSION" != "$MANIFEST_VERSION" ]; then
-            echo "❌ Version mismatch: Git tag is '$TAG_VERSION' ($CLEAN_TAG_VERSION), but manifest.json has '$MANIFEST_VERSION'."
-            exit 1
+            echo "🔄 Updating manifest.json version from $MANIFEST_VERSION to $CLEAN_TAG_VERSION"
+            jq --arg v "$CLEAN_TAG_VERSION" '.version = $v' manifest.json > manifest.tmp.json && mv manifest.tmp.json manifest.json
+
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@https://github.com"
+            git fetch origin main
+            git checkout main
+            git pull origin main
+            jq --arg v "$CLEAN_TAG_VERSION" '.version = $v' manifest.json > manifest.tmp.json && mv manifest.tmp.json manifest.json
+            git add manifest.json
+            git commit -m "chore: sync manifest.json version to $CLEAN_TAG_VERSION [skip ci]"
+            git push origin main
+            git checkout "$TAG_VERSION"
+            jq --arg v "$CLEAN_TAG_VERSION" '.version = $v' manifest.json > manifest.tmp.json && mv manifest.tmp.json manifest.json
+          else
+            echo "✅ manifest.json already matches version $MANIFEST_VERSION"
           fi
 
-          echo "✅ Verified version match: $MANIFEST_VERSION"
+      - name: Minify JavaScript with Terser
+        run: |
+          npx --yes terser background.js --compress --mangle -o background.js
+          npx --yes terser popup.js --compress --mangle -o popup.js
 
       - name: Package Chrome extension (.zip)
         run: |
