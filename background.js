@@ -26,27 +26,38 @@ function enqueueTabLastActiveUpdate(mutator) {
   return next;
 }
 
-// Sync hover tooltip immediately every time the service worker wakes up
+// Sync hover tooltip and badge immediately every time the service worker wakes up
 syncActionTooltip();
 
 chrome.runtime.onInstalled.addListener(initialize);
 chrome.runtime.onStartup.addListener(initialize);
 
 async function syncActionTooltip() {
-  const { suspendAfterMinutes } = await chrome.storage.local.get("suspendAfterMinutes");
+  const {
+    suspendAfterMinutes,
+    extensionEnabled = true
+  } = await chrome.storage.local.get(["suspendAfterMinutes", "extensionEnabled"]);
+
   const activeTimeout = suspendAfterMinutes ?? DEFAULT_TIMEOUT_MINUTES;
-  await updateActionTooltip(activeTimeout);
+  await updateActionTooltip(activeTimeout, extensionEnabled);
 }
 
 async function initialize() {
-  const { suspendAfterMinutes, whitelistedDomains, notificationsEnabled } =
-    await chrome.storage.local.get([
-      "suspendAfterMinutes",
-      "whitelistedDomains",
-      "notificationsEnabled"
-    ]);
+  const {
+    suspendAfterMinutes,
+    whitelistedDomains,
+    notificationsEnabled,
+    extensionEnabled
+  } = await chrome.storage.local.get([
+    "suspendAfterMinutes",
+    "whitelistedDomains",
+    "notificationsEnabled",
+    "extensionEnabled"
+  ]);
 
   const activeTimeout = suspendAfterMinutes ?? DEFAULT_TIMEOUT_MINUTES;
+  const isEnabled = extensionEnabled ?? true;
+
   if (suspendAfterMinutes === undefined) {
     await chrome.storage.local.set({ suspendAfterMinutes: activeTimeout });
   }
@@ -56,8 +67,11 @@ async function initialize() {
   if (notificationsEnabled === undefined) {
     await chrome.storage.local.set({ notificationsEnabled: true });
   }
+  if (extensionEnabled === undefined) {
+    await chrome.storage.local.set({ extensionEnabled: true });
+  }
 
-  await updateActionTooltip(activeTimeout);
+  await updateActionTooltip(activeTimeout, isEnabled);
 
   const tabs = await chrome.tabs.query({});
   const now = Date.now();
@@ -91,21 +105,61 @@ function formatHoverTime(minutes) {
   return `${mins} ${mins === 1 ? "minute" : "minutes"}`;
 }
 
-async function updateActionTooltip(minutes) {
+async function updateActionTooltip(minutes, isEnabled = true) {
   const label = formatHoverTime(minutes);
-  const isOff = label === "OFF";
+  const isPaused = !isEnabled;
+  const isOff = isPaused || label === "OFF";
 
-  await chrome.action.setBadgeText({ text: "" });
-  await chrome.action.setTitle({
-    title: isOff
-      ? "Chrome Tab Suspender — Auto-suspend: OFF"
-      : `Chrome Tab Suspender — Auto-suspend after ${label}`
-  });
+  await chrome.action.setBadgeText({ text: isPaused ? "OFF" : "" });
+  if (isPaused) {
+    await chrome.action.setBadgeBackgroundColor({ color: "#5f6368" });
+  }
+
+  let title;
+  if (isPaused) {
+    title = "Chrome Tab Suspender — Auto-suspend: PAUSED";
+  } else if (isOff) {
+    title = "Chrome Tab Suspender — Auto-suspend: OFF";
+  } else {
+    title = `Chrome Tab Suspender — Auto-suspend after ${label}`;
+  }
+
+  await chrome.action.setTitle({ title });
 }
 
-chrome.storage.onChanged.addListener((changes, areaName) => {
-  if (areaName === "local" && changes.suspendAfterMinutes) {
-    updateActionTooltip(changes.suspendAfterMinutes.newValue);
+chrome.storage.onChanged.addListener(async (changes, areaName) => {
+  if (areaName !== "local") return;
+
+  if (changes.suspendAfterMinutes || changes.extensionEnabled) {
+    const {
+      suspendAfterMinutes = DEFAULT_TIMEOUT_MINUTES,
+      extensionEnabled = true
+    } = await chrome.storage.local.get(["suspendAfterMinutes", "extensionEnabled"]);
+
+    await updateActionTooltip(suspendAfterMinutes, extensionEnabled);
+
+    if (changes.extensionEnabled) {
+      const tabs = await chrome.tabs.query({});
+      if (!extensionEnabled) {
+        // Clear any active countdown prefixes when paused (keep 💤 on already discarded tabs)
+        for (const tab of tabs) {
+          if (tab.id && !tab.discarded) {
+            await setTabTitlePrefix(tab.id, null);
+          }
+        }
+      } else {
+        // Reset tab activity timestamps when re-enabled so tabs get a fresh inactivity window
+        const now = Date.now();
+        await enqueueTabLastActiveUpdate((tabLastActive) => {
+          for (const tab of tabs) {
+            if (tab.id) {
+              tabLastActive[tab.id] = now;
+            }
+          }
+          return true;
+        });
+      }
+    }
   }
 });
 
@@ -445,14 +499,16 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
   const {
     suspendAfterMinutes = DEFAULT_TIMEOUT_MINUTES,
     tabLastActive = {},
-    whitelistedDomains = []
+    whitelistedDomains = [],
+    extensionEnabled = true
   } = await chrome.storage.local.get([
     "suspendAfterMinutes",
     "tabLastActive",
-    "whitelistedDomains"
+    "whitelistedDomains",
+    "extensionEnabled"
   ]);
 
-  if (suspendAfterMinutes <= 0) return;
+  if (!extensionEnabled || suspendAfterMinutes <= 0) return;
 
   const timeoutMs = suspendAfterMinutes * 60 * 1000;
   const now = Date.now();
