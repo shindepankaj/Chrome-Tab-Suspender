@@ -1,4 +1,4 @@
-name: Build & Release Chrome Extension
+name: Build Production Release
 
 on:
   push:
