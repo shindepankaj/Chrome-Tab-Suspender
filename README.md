@@ -1,7 +1,11 @@
 # Chrome Tab Suspender
 
-![Manifest V3](https://shields.io)
-![License: MIT](https://shields.io)
+![GitHub Release](https://img.shields.io/github/v/release/shindepankaj/Chrome-Tab-Suspender)
+![GitHub Downloads (all assets, all releases)](https://img.shields.io/github/downloads/shindepankaj/Chrome-Tab-Suspender/total)
+![Manifest V3](https://img.shields.io/badge/Chrome-Manifest%20V3-4285F4)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+![GitHub Repo stars](https://img.shields.io/github/stars/shindepankaj/Chrome-Tab-Suspender)
+
 
 A lightweight Manifest V3 Chrome extension built with vanilla JavaScript to view, manage, and automatically suspend inactive browser tabs, reducing memory usage while keeping your workspace organized.
 
