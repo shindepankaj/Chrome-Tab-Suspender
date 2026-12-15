@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Chrome Tab Suspender",
-  "version": "1.0.0",
+  "version": "1.6.0",
   "description": "View and automatically suspend inactive Chrome tabs to save memory.",
   "permissions": [
     "tabs",
