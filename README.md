@@ -6,7 +6,6 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 ![GitHub Repo stars](https://img.shields.io/github/stars/shindepankaj/Chrome-Tab-Suspender)
 
-
 A lightweight Manifest V3 Chrome extension built with vanilla JavaScript to view, manage, and automatically suspend inactive browser tabs, reducing memory usage while keeping your workspace organized.
 
 ---
@@ -16,7 +15,7 @@ A lightweight Manifest V3 Chrome extension built with vanilla JavaScript to view
 - **Master Enable / Disable Toggle:** Quickly pause or resume automatic tab suspension anytime from the top of the popup (**Auto-Suspend: ON** / **Auto-Suspend: PAUSED**). Pausing clears active `⏳` countdowns and displays an `OFF` badge on the toolbar icon without losing your saved timeout or whitelist settings.
 - **Tab Overview:** Lists all currently opened tabs across every active Chrome window with a live tab count and status badges (`Active`, `Suspended`, `Whitelisted`, `Protected`).
 - **One-Click & Bulk Suspension:** Suspend individual tabs or click **Suspend All Inactive** to immediately free RAM using Chrome's native `chrome.tabs.discard()` API without closing tabs or losing their position.
-- **Automatic Inactivity Timer & Hover Tooltip:** Uses a Manifest V3 background service worker (`background.js`) and `chrome.alarms` to automatically suspend background tabs after a configurable period of inactivity (10-second test mode, 5 mins, 15 mins, 30 mins, 1 hour, 2 hours, or Never). Hovering over the extension icon in the toolbar displays the active auto-suspend status (`Auto-suspend after 30 minutes`, `PAUSED`, or `OFF`).
+- **Automatic Inactivity Timer & Hover Tooltip:** Uses a Manifest V3 background service worker (`background.js`) and `chrome.alarms` to automatically suspend background tabs after a configurable period of inactivity (5 mins, 15 mins, 30 mins default, 1 hour, 2 hours, or Never). Hovering over the extension icon in the toolbar displays the active auto-suspend status (`Auto-suspend after 30 minutes`, `PAUSED`, or `OFF`).
 - **Tab Title Countdown & Status Indicators (`⏳ 5s → 1s` & `💤`):**
   - **`⏳ 5s → 1s` Live Countdown:** Prepends a live countdown prefix (`⏳ 5s`, `⏳ 4s`, `⏳ 3s`, `⏳ 2s`, `⏳ 1s`) directly to the browser tab's title during the final 5 seconds before suspension. Switching back to the tab cancels suspension and restores the original title.
   - **`💤` Suspended State:** Replaces the countdown with a `💤` prefix on the browser tab title (for both automatic and manual suspensions) so suspended tabs are easy to spot in Chrome's tab bar. Clicking the tab reloads it and automatically restores its original title.
@@ -74,7 +73,7 @@ Chrome-Tab-Suspender/
 ## Usage
 
 - **Pause / Resume Extension:** Click the **Auto-Suspend: ON / PAUSED** button at the top of the popup to temporarily pause or resume background tab suspension without losing your settings.
-- **Configure Auto-Suspend:** Open the extension popup and select your preferred inactivity timeout from the dropdown menu. Hover over the toolbar icon to verify the active timeout (`Auto-suspend after 30 minutes`, `Auto-suspend: PAUSED`, `Auto-suspend: OFF`, etc.).
+- **Configure Auto-Suspend:** Open the extension popup and select your preferred inactivity timeout from the dropdown menu (defaults to **30 mins**). Hover over the toolbar icon to verify the active timeout (`Auto-suspend after 30 minutes`, `Auto-suspend: PAUSED`, `Auto-suspend: OFF`, etc.).
 - **Toggle Desktop Notifications:** In the popup, check or uncheck **Desktop notifications on suspend** to enable or silence desktop banners when tabs are suspended. Your preference is saved automatically in `chrome.storage.local`.
 - **Track Tab States in the Tab Bar:**
   - `⏳ 5s Page Title` → `⏳ 1s Page Title` — Tab will suspend within 5 seconds. Click the tab to cancel suspension and reset its timer.
