@@ -20,6 +20,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.TRAFFIC_TOKEN }}
           REPO: ${{ github.repository }}
+          HAS_MAIL: ${{ secrets.MAIL_USERNAME != '' && 'true' || 'false' }}
         run: |
           mkdir -p traffic-logs
 
@@ -31,6 +32,7 @@ jobs:
           fi
 
           echo "TARGET_DATE=$TARGET_DATE" >> "$GITHUB_ENV"
+          echo "MAIL_ENABLED=$HAS_MAIL" >> "$GITHUB_ENV"
 
           # Fetch clones, views, and all releases via GitHub API
           CLONES=$(gh api "repos/$REPO/traffic/clones")
@@ -71,11 +73,9 @@ jobs:
 
       - name: Send daily traffic email
         if: env.MAIL_ENABLED == 'true'
-        env:
-          MAIL_ENABLED: ${{ secrets.MAIL_USERNAME != '' && 'true' || 'false' }}
         uses: dawidd6/action-send-mail@v6
         with:
-          server_address: https://gmail.com
+          server_address: smtp.gmail.com
           server_port: 465
           secure: true
           username: ${{ secrets.MAIL_USERNAME }}
