@@ -51,3 +51,11 @@
   - `v1.7.0` / Chrome-Tab-Suspender-v1.7.0.zip: 1 downloads
   - `v1.6.0` / Chrome-Tab-Suspender-v1.6.0.zip: 1 downloads
 
+## 2026-12-19
+- **Clones:** 0 total (0 unique)
+- **Views:** 0 total (0 unique)
+- **Release Downloads (All-Time):** 4 total
+  - `v1.8.0` / Chrome-Tab-Suspender-v1.8.0.zip: 2 downloads
+  - `v1.7.0` / Chrome-Tab-Suspender-v1.7.0.zip: 1 downloads
+  - `v1.6.0` / Chrome-Tab-Suspender-v1.6.0.zip: 1 downloads
+
